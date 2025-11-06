@@ -28,9 +28,57 @@
 #
 # My favorite DX7 patches.
 
+import os
+
+SYX_SEARCH_DIRS = [
+    # relative to repo root
+    "plaits/resources/syx",
+    # relative to this file, in case we’re run from elsewhere
+    os.path.join(os.path.dirname(__file__), "syx"),
+]
+
+def find_syx_file(rom_name):
+    """
+    Try to find a .syx file for this rom_name in a case-insensitive-ish way.
+    We try several common variants:
+      - <name>.syx
+      - <name>.SYX
+      - exact file exists in folder (case-sensitive scan)
+    """
+    candidates = [
+        f"{rom_name}.syx",
+        f"{rom_name}.SYX",
+    ]
+
+    for base in SYX_SEARCH_DIRS:
+        base = os.path.abspath(base)
+        if not os.path.isdir(base):
+            continue
+
+        # 1) try the straightforward candidates
+        for cand in candidates:
+            path = os.path.join(base, cand)
+            if os.path.exists(path):
+                return path
+
+        # 2) last resort: scan directory and match by stem, case-insensitive
+        want = rom_name.lower()
+        for fname in os.listdir(base):
+            stem, ext = os.path.splitext(fname)
+            if stem.lower() == want and ext.lower() == ".syx":
+                return os.path.join(base, fname)
+
+    raise FileNotFoundError(f"Could not find SYX for ROM '{rom_name}' in {SYX_SEARCH_DIRS}")
+
+
+def load_syx_data(rom_name):
+    path = find_syx_file(rom_name)
+    with open(path, "rb") as f:
+        return f.read()
+
 def Read(name):
-  data = file(name, 'rb').read()
-  #for i in xrange(32):
+  data = open(name, 'rb').read()
+  #for i in range(32):
   #  print data[6 + 118 + i * 128:6 + 118 + i * 128 + 10]
   # Skip the SysEx header and footer
   return map(ord, data[6:-2])
@@ -40,11 +88,11 @@ def make_bank(patches):
   cache = {}
   for rom_name, index in patches:
     if not rom_name in cache:
-      rom_data = file('plaits/resources/syx/%s.syx' % rom_name, 'rb').read()
+      rom_data = load_syx_data(rom_name)
       cache[rom_name] = rom_data[6:-2]
     patch = cache[rom_name][index * 128:(index + 1) * 128]
     # print rom_name, index, patch[118:128]
-    data += map(ord, patch)
+    data.extend(patch)
   return data
   
 banks = [
@@ -172,5 +220,5 @@ banks = [
 patches = []
 for i, bank in enumerate(banks):
   bank_data = make_bank(bank)
-  file('bank_%d.raw' % i, 'wb').write(''.join(map(chr, bank_data)))
+  open('bank_%d.raw' % i, 'wb').write(bytes(bank_data))
   patches += [('bank_%d' % i, bank_data)]
